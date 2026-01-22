@@ -1,0 +1,18 @@
+{
+  "Group": "com.example",
+  "Name": "HytalePlugin",
+  "Version": "1.0",
+  "Description": "...",
+  "Authors": [
+    {
+      "Name": "Your Name",
+      "Email": "your.email@example.com"
+    }
+  ],
+  "ServerVersion": "*",
+  "Dependencies": {},
+  "OptionalDependencies": {},
+  "DisabledByDefault": false,
+  "IncludesAssetPack": true,
+  "Main": "com.example.ExampleHytalePlugin"
+}

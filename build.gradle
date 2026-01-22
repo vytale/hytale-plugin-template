@@ -1,0 +1,219 @@
+plugins {
+    id 'java'
+}
+
+/** EDIT THIS BELOW **/
+/** EDIT THIS BELOW **/
+/** EDIT THIS BELOW **/
+
+group = 'com.example'
+version = '1.0-SNAPSHOT'
+
+// THESE PATHS ALL HAVE DEFAULT VALUES
+// BUT YOU CAN CHANGE THEM HERE
+
+// What all other dirs are based on by default
+def hytaleDevDir = ''
+
+// IF YOU CHANGE A PATH BELOW, MAKE SURE IT'S AN ABSOLUTE PATH, OR BASED ON PROJECT LOCATION.
+// The server .jar path
+def serverJarPath = ''
+// The server source path
+def serverSourcePath = ''
+// The Assets.zip path
+def assetsZipPath = ''
+// Path to the hytale-downloader folder
+def downloaderPath = ''
+// Where you want the server to run (your server configs will be created there)
+def serverWorkdir = ''
+
+/** EDIT AREA ABOVE **/
+/** EDIT AREA ABOVE **/
+/** EDIT AREA ABOVE **/
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+
+    withSourcesJar()
+}
+
+def os = System.getProperty("os.name").toLowerCase()
+def appDataDir
+
+if (os.contains("win")) {
+    appDataDir = System.getenv("LOCALAPPDATA") ?: new File(System.getProperty("user.home"), "AppData/Local").path
+} else if (os.contains("mac")) {
+    appDataDir = new File(System.getProperty("user.home"), "Library/Application Support").path
+} else if (os.contains("nux")) {
+    appDataDir = new File(System.getProperty("user.home"), ".local/share").path
+} else {
+    // Fallback or other OS
+    appDataDir = System.getProperty("user.home")
+}
+
+if (hytaleDevDir == '') {
+    hytaleDevDir = file(appDataDir + "/HytaleDev")
+} else {
+    hytaleDevDir = file(hytaleDevDir)
+}
+
+if (!hytaleDevDir.exists()) {
+    hytaleDevDir.mkdirs()
+}
+
+if (serverJarPath == '') {
+    serverJarPath = hytaleDevDir.absolutePath + File.separator + "HytaleServer.jar"
+}
+if (serverSourcePath == '') {
+    serverSourcePath = hytaleDevDir.absolutePath + File.separator + "HytaleServer.src.zip"
+}
+if (downloaderPath == '') {
+    downloaderPath = hytaleDevDir.absolutePath + File.separator + "hytale-downloader"
+}
+if (assetsZipPath == '') {
+    assetsZipPath = hytaleDevDir.absolutePath + File.separator + "Assets.zip"
+}
+if (serverWorkdir == '') {
+    serverWorkdir = hytaleDevDir.absolutePath + File.separator + "server"
+    file(serverWorkdir).mkdirs()
+}
+
+def downloadServerFilesPath = hytaleDevDir.absolutePath + File.separator + "HytaleServerFiles"
+def runDir = project.layout.projectDirectory.file("run").asFile.absolutePath
+repositories {
+    mavenCentral()
+}
+
+afterEvaluate {
+    dependencies {
+        if(file(serverJarPath).exists()) {
+            implementation files(serverJarPath)
+        }
+        if(file(serverSourcePath).exists()) {
+            compileOnly files(serverSourcePath)
+        }
+        if(file(assetsZipPath).exists()) {
+            compileOnly files(assetsZipPath)
+        }
+    }
+
+    mkdir(runDir)
+}
+
+
+tasks.register("downloadHytaleDownloader") {
+    group = 'Hytale'
+    // Url might change..
+    def url = 'https://downloader.hytale.com/hytale-downloader.zip'
+    def tempFile = getTemporaryDir().absolutePath + "hytale-downloader.zip"
+
+    inputs.property("url", url)
+    inputs.property("downloaderPath", downloaderPath)
+    outputs.file(serverJarPath)
+
+    doLast {
+        ant."get"(src: url, dest: tempFile)
+        ant."unzip"(src: tempFile, dest: downloaderPath)
+        file(tempFile).delete()
+        println("Downloaded the Hytale Downloader CLI at: " + downloaderPath)
+    }
+}
+
+tasks.register("runHytaleDownloader", Exec) {
+    group = 'Hytale'
+    standardInput = System.in
+
+    inputs.property('os', os)
+    inputs.property('downloaderPath', downloaderPath)
+    inputs.property('serverJarPath', downloadServerFilesPath)
+
+    def tempFile = getTemporaryDir().absolutePath + "hytaleServerFiles.zip"
+    def cmd = ''
+
+    if(os.contains('win')) {
+        cmd = 'hytale-downloader-windows-amd64.exe'
+    } else {
+        cmd = './hytale-downloader-linux-amd64'
+        def chmod = "chmod +x " + cmd
+        chmod.execute().waitForOrKill(3000);
+    }
+    if(!file(downloaderPath + File.separator + cmd).exists()) {
+        println("ERROR!! hytale-downloader not found! Please run the 'downloadHytaleDownloader' task ")
+    }
+    def argList = ["-download-path", tempFile]
+    def fullCmd = downloaderPath + File.separator + cmd
+
+    executable = fullCmd
+    args = argList
+
+    doLast {
+        ant."unzip"(src: tempFile, dest: downloadServerFilesPath)
+        file(tempFile).delete()
+    }
+}
+
+tasks.register("updateServerJar") {
+    dependsOn runHytaleDownloader
+    group = 'hytale'
+
+    inputs.property("downloadFilesPath", downloadServerFilesPath)
+
+    def pathInServerFiles = "Server" + File.separator + "HytaleServer.jar"
+    def fromPath = downloadServerFilesPath + File.separator + pathInServerFiles
+
+    doLast {
+        file(fromPath).renameTo(file(serverJarPath))
+        println("Assets updated at: " + serverJarPath)
+    }
+}
+
+tasks.register("updateServerAssets") {
+    dependsOn runHytaleDownloader
+    group = 'hytale'
+
+    inputs.property("downloadFilesPath", downloadServerFilesPath)
+
+    def pathInServerFiles = "Assets.zip"
+    def fromPath = downloadServerFilesPath + File.separator + pathInServerFiles
+
+    doLast {
+        file(fromPath).renameTo(file(assetsZipPath))
+        println("Assets updated at: " + assetsZipPath)
+    }
+}
+
+tasks.register("updateAll") {
+    group = 'hytale'
+    dependsOn downloadHytaleDownloader
+    dependsOn runHytaleDownloader
+    dependsOn updateServerJar
+    dependsOn updateServerAssets
+}
+
+tasks.register("runServer", JavaExec) {
+    group = 'hytale'
+
+    file(serverWorkdir).mkdirs()
+
+    def programArgList = [
+            "--disable-sentry",
+            "--allow-op",
+            "--disable-file-watcher",
+            "--assets=" + assetsZipPath,
+            "--auth-mode=authenticated"
+    ]
+    def javaArgList = [
+            "--enable-native-access=ALL-UNNAMED"
+    ]
+
+    standardInput = System.in
+
+    mainClass = "com.hypixel.hytale.Main"
+    modularity.inferModulePath = true
+    jvmArgs = javaArgList
+    args = programArgList
+    workingDir = serverWorkdir
+    classpath = sourceSets.main.runtimeClasspath
+}
