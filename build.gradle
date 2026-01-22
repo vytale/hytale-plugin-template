@@ -81,25 +81,21 @@ if (serverWorkdir == '') {
 }
 
 def downloadServerFilesPath = hytaleDevDir.absolutePath + File.separator + "HytaleServerFiles"
-def runDir = project.layout.projectDirectory.file("run").asFile.absolutePath
+
 repositories {
     mavenCentral()
 }
 
-afterEvaluate {
-    dependencies {
-        if(file(serverJarPath).exists()) {
-            implementation files(serverJarPath)
-        }
-        if(file(serverSourcePath).exists()) {
-            compileOnly files(serverSourcePath)
-        }
-        if(file(assetsZipPath).exists()) {
-            compileOnly files(assetsZipPath)
-        }
+dependencies {
+    implementation files(serverJarPath) {
+        builtBy "updateServerJar"
     }
-
-    mkdir(runDir)
+    compileOnly files(assetsZipPath) {
+        builtBy "updateServerAssets"
+    }
+    if(file(serverSourcePath).exists()) {
+        compileOnly files(serverSourcePath)
+    }
 }
 
 
@@ -124,6 +120,7 @@ tasks.register("downloadHytaleDownloader") {
 tasks.register("runHytaleDownloader", Exec) {
     group = 'Hytale'
     standardInput = System.in
+    mustRunAfter "downloadHytaleDownloader"
 
     inputs.property('os', os)
     inputs.property('downloaderPath', downloaderPath)
@@ -155,7 +152,7 @@ tasks.register("runHytaleDownloader", Exec) {
 }
 
 tasks.register("updateServerJar") {
-    dependsOn runHytaleDownloader
+    mustRunAfter runHytaleDownloader
     group = 'hytale'
 
     inputs.property("downloadFilesPath", downloadServerFilesPath)
@@ -165,12 +162,12 @@ tasks.register("updateServerJar") {
 
     doLast {
         file(fromPath).renameTo(file(serverJarPath))
-        println("Assets updated at: " + serverJarPath)
+        println("Server jar updated at: " + serverJarPath)
     }
 }
 
 tasks.register("updateServerAssets") {
-    dependsOn runHytaleDownloader
+    mustRunAfter runHytaleDownloader
     group = 'hytale'
 
     inputs.property("downloadFilesPath", downloadServerFilesPath)
